@@ -54,7 +54,11 @@ Example:
     fn signature(&self) -> Signature {
         Signature::build(self.name())
             .input_output_types(vec![(Type::Nothing, Type::table())])
-            .optional("pattern", SyntaxShape::String, "The glob pattern or path to list.")
+            .optional(
+                "pattern",
+                SyntaxShape::String,
+                "The glob pattern or path to list.",
+            )
             .switch("all", "Show hidden files", Some('a'))
             .switch(
                 "long",
@@ -103,15 +107,16 @@ Example:
         let full_paths = call.has_flag("full-paths")?;
         let no_sequences = call.has_flag("no-sequences")?;
         let sequences = !no_sequences && (call.has_flag("sequences")? || true); // Default to sequences mode
-        
+
         // Get threads_threshold: CLI flag takes precedence over config, then default
-        let threads_threshold: usize = if let Some(flag_value) = call.get_flag::<i64>("threads-threshold")? {
-            // CLI flag provided - use it
-            flag_value.max(0) as usize
-        } else {
-            // Try to get from plugin config
-            get_config_threads_threshold(engine).unwrap_or(1000)
-        };
+        let threads_threshold: usize =
+            if let Some(flag_value) = call.get_flag::<i64>("threads-threshold")? {
+                // CLI flag provided - use it
+                flag_value.max(0) as usize
+            } else {
+                // Try to get from plugin config
+                get_config_threads_threshold(engine).unwrap_or(1000)
+            };
         let call_span = call.head;
 
         // Get the current working directory
@@ -129,7 +134,10 @@ Example:
                 expanded
             } else {
                 // It might be a glob pattern, use the parent directory
-                expanded.parent().map(|p| p.to_path_buf()).unwrap_or(cwd.clone())
+                expanded
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or(cwd.clone())
             }
         } else {
             cwd.clone()
@@ -224,9 +232,9 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 /// Get threads_threshold from plugin configuration.
-/// 
+///
 /// The configuration is read from `$env.config.plugins.fortichels.threads_threshold`
-/// 
+///
 /// Example config in env.nu or config.nu:
 /// ```nushell
 /// $env.config.plugins.fortichels = {
@@ -235,7 +243,7 @@ fn home_dir() -> Option<PathBuf> {
 /// ```
 fn get_config_threads_threshold(engine: &EngineInterface) -> Option<usize> {
     let config = engine.get_plugin_config().ok()??;
-    
+
     if let Ok(record) = config.as_record() {
         if let Some(value) = record.get("threads_threshold") {
             if let Ok(i) = value.as_int() {
@@ -255,7 +263,7 @@ fn is_hidden(entry: &DirEntry, file_name: &str) -> bool {
             return (metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN) != 0;
         }
     }
-    
+
     // Unix-style hidden files (also works as fallback on Windows)
     file_name.starts_with('.')
 }
@@ -605,7 +613,9 @@ fn group_into_sequences(values: Vec<Value>) -> Vec<Value> {
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_else(|| name.to_string());
 
-                    if let Some((prefix, suffix, frame, padding)) = extract_sequence_parts(&filename) {
+                    if let Some((prefix, suffix, frame, padding)) =
+                        extract_sequence_parts(&filename)
+                    {
                         let key = (prefix.clone(), suffix.clone(), padding);
                         sequences.entry(key).or_default().push((frame, value));
                     } else {
@@ -708,7 +718,10 @@ mod tests {
             vec![vec![1, 2, 3], vec![5, 6], vec![10]]
         );
         assert_eq!(group_continuity(&[1, 2, 3]), vec![vec![1, 2, 3]]);
-        assert_eq!(group_continuity(&[1, 3, 5]), vec![vec![1], vec![3], vec![5]]);
+        assert_eq!(
+            group_continuity(&[1, 3, 5]),
+            vec![vec![1], vec![3], vec![5]]
+        );
         assert_eq!(group_continuity(&[]), Vec::<Vec<i64>>::new());
     }
 
