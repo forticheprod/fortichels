@@ -106,7 +106,7 @@ Example:
         let short_names = call.has_flag("short-names")?;
         let full_paths = call.has_flag("full-paths")?;
         let no_sequences = call.has_flag("no-sequences")?;
-        let sequences = !no_sequences && (call.has_flag("sequences")? || true); // Default to sequences mode
+        let sequences = !no_sequences; // Default to sequences mode
 
         // Get threads_threshold: CLI flag takes precedence over config, then default
         let threads_threshold: usize =
@@ -204,13 +204,13 @@ fn expand_path(cwd: &Path, path_str: &str) -> PathBuf {
 
 /// Expand tilde (~) to user's home directory
 fn expand_tilde(path_str: &str) -> String {
-    if path_str.starts_with('~') {
+    if let Some(stripped) = path_str.strip_prefix('~') {
         if let Some(home) = home_dir() {
             let home_str = home.to_string_lossy();
             if path_str == "~" {
                 return home_str.to_string();
             } else if path_str.starts_with("~/") || path_str.starts_with("~\\") {
-                return format!("{}{}", home_str, &path_str[1..]);
+                return format!("{}{}", home_str, stripped);
             }
         }
     }
