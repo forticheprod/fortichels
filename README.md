@@ -9,6 +9,9 @@ A Nushell plugin that provides an enhanced `ls` command with file sequence packi
 - **Hidden file support**: Use `-a` flag to show hidden files
 - **Long format**: Use `-l` flag for additional columns (created, accessed, readonly, mode on Unix)
 - **Path options**: Short names (`-s`) or full paths (`-f`)
+- **Tilde expansion**: Supports `~` for home directory (e.g., `fls ~/projects`)
+- **Parallel processing**: Uses rayon for fast processing of large directories
+- **Configurable threshold**: Control when parallel processing kicks in via CLI or config
 
 ## Installation
 
@@ -23,7 +26,7 @@ Register the plugin with Nushell:
 ```nushell
 plugin add target/release/nu_plugin_fls(.exe)
 # then either restart your current nushell session or run:
-plugin use target/release/nu_plugin_fls(.exe)
+plugin use nu_plugin_fls
 ```
 
 ## Usage
@@ -34,6 +37,10 @@ fls
 
 # List a specific directory
 fls /path/to/renders
+
+# List home directory (tilde expansion)
+fls ~
+fls ~/projects
 
 # Show hidden files
 fls -a
@@ -49,7 +56,27 @@ fls -s
 
 # Full absolute paths
 fls -f
+
+# Set parallel processing threshold (use parallel for dirs with >500 files)
+fls -t 500
+fls --threads-threshold 500
 ```
+
+## Configuration
+
+You can configure the plugin via Nushell's config system. Add this to your `config.nu` or `env.nu`:
+
+```nushell
+$env.config.plugins.fls = {
+    threads_threshold: 500  # Use parallel processing for directories with more than 500 files
+}
+```
+
+### Configuration Priority
+
+1. **CLI flag** (`-t` or `--threads-threshold`) - highest priority
+2. **Config file** (`$env.config.plugins.fls.threads_threshold`)
+3. **Default value** (1000) - lowest priority
 
 ## Sequence Detection
 
@@ -64,9 +91,17 @@ The plugin detects file sequences following VFX/animation conventions:
 | Original Files | Compact Display |
 |---|---|
 | `render.0001.exr` to `render.0100.exr` | `render.****.exr@1-100` |
-| `shot_010_comp.1001.exr` to `shot_010_comp.1050.exr` | `shot_010_comp.******.exr@1001-1050` |
+| `shot_010_comp.1001.exr` to `shot_010_comp.1050.exr` | `shot_010_comp.****.exr@1001-1050` |
 | `frame_001.png`, `frame_003.png`, `frame_005.png` | `frame_***.png@1,3,5` |
 
 Non-contiguous frame ranges are displayed with commas: `render.****.exr@1-50,100-150`
+
+## Performance
+
+The plugin uses several optimizations for fast directory listing:
+
+- **Byte-level parsing**: Frame number extraction uses optimized byte-level parsing instead of regex
+- **Parallel processing**: Large directories (>1000 files by default) are processed in parallel using rayon
+- **Configurable threshold**: Adjust the parallel processing threshold to match your workload
 
 

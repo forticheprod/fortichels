@@ -35,6 +35,18 @@ When the --sequences flag is used (or by default), files that follow the pattern
 notation like `render.*.exr@1-100` instead of listing all 100 files individually.
 
 This makes it much easier to work with frame sequences in production pipelines.
+
+Features:
+  - Tilde expansion: Use `~` for home directory (e.g., `fls ~/projects`)
+  - Parallel processing: Large directories use rayon for faster listing
+  - Configurable threshold: Set via `-t` flag or config file
+
+Configuration:
+  Set `$env.config.plugins.fls.threads_threshold` to override the default
+  parallel processing threshold (1000). CLI flag `-t` takes precedence.
+
+Example:
+  $env.config.plugins.fls = { threads_threshold: 500 }
 "#
         .trim()
     }
@@ -65,6 +77,12 @@ This makes it much easier to work with frame sequences in production pipelines.
                 "Disable sequence grouping and list all files individually",
                 Some('N'),
             )
+            .named(
+                "threads-threshold",
+                SyntaxShape::Int,
+                "Number of files above which parallel processing is used (default: 1000)",
+                Some('t'),
+            )
             .category(Category::FileSystem)
     }
 
@@ -85,6 +103,15 @@ This makes it much easier to work with frame sequences in production pipelines.
         let full_paths = call.has_flag("full-paths")?;
         let no_sequences = call.has_flag("no-sequences")?;
         let sequences = !no_sequences && (call.has_flag("sequences")? || true); // Default to sequences mode
+        
+        // Get threads_threshold: CLI flag takes precedence over config, then default
+        let threads_threshold: usize = if let Some(flag_value) = call.get_flag::<i64>("threads-threshold")? {
+            // CLI flag provided - use it
+            flag_value.max(0) as usize
+        } else {
+            // Try to get from plugin config
+            get_config_threads_threshold(engine).unwrap_or(1000)
+        };
         let call_span = call.head;
 
         // Get the current working directory
@@ -121,11 +148,8 @@ This makes it much easier to work with frame sequences in production pipelines.
             }
         };
 
-        // Threshold for parallel processing - use rayon for large directories
-        const PAR_THRESHOLD: usize = 1000;
-
         // Process entries - use parallel iteration for large directories
-        let mut values: Vec<Value> = if entries.len() > PAR_THRESHOLD {
+        let mut values: Vec<Value> = if entries.len() > threads_threshold {
             // Parallel processing with rayon
             entries
                 .par_iter()
@@ -197,6 +221,29 @@ fn home_dir() -> Option<PathBuf> {
     {
         std::env::var_os("HOME").map(PathBuf::from)
     }
+}
+
+/// Get threads_threshold from plugin configuration.
+/// 
+/// The configuration is read from `$env.config.plugins.fortichels.threads_threshold`
+/// 
+/// Example config in env.nu or config.nu:
+/// ```nushell
+/// $env.config.plugins.fortichels = {
+///     threads_threshold: 500
+/// }
+/// ```
+fn get_config_threads_threshold(engine: &EngineInterface) -> Option<usize> {
+    let config = engine.get_plugin_config().ok()??;
+    
+    if let Ok(record) = config.as_record() {
+        if let Some(value) = record.get("threads_threshold") {
+            if let Ok(i) = value.as_int() {
+                return Some(i.max(0) as usize);
+            }
+        }
+    }
+    None
 }
 
 fn is_hidden(entry: &DirEntry, file_name: &str) -> bool {
