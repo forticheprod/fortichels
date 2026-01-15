@@ -1,4 +1,4 @@
-# Fortichels
+# fls
 
 A Nushell plugin that provides an enhanced `ls` command with file sequence packing support for VFX and animation workflows.
 
@@ -21,34 +21,34 @@ cargo build --release
 Register the plugin with Nushell:
 
 ```nushell
-plugin add target/release/fortichels(.exe)
+plugin add target/release/nu_plugin_fls(.exe)
 # then either restart your current nushell session or run:
-plugin use target/release/fortichels(.exe)
+plugin use target/release/nu_plugin_fls(.exe)
 ```
 
 ## Usage
 
 ```nushell
 # List current directory with sequence packing (default)
-fortichels
+fls
 
 # List a specific directory
-fortichels /path/to/renders
+fls /path/to/renders
 
 # Show hidden files
-fortichels -a
+fls -a
 
 # Long format with all columns
-fortichels -l
+fls -l
 
 # Disable sequence packing and list all files individually
-fortichels -N
+fls -N
 
 # Short names only (no paths)
-fortichels -s
+fls -s
 
 # Full absolute paths
-fortichels -f
+fls -f
 ```
 
 ## Sequence Detection

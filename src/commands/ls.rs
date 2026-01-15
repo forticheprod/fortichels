@@ -1,6 +1,7 @@
 use chrono::{DateTime, Local, LocalResult, TimeZone, Utc};
 use nu_plugin::{EngineInterface, EvaluatedCall, SimplePluginCommand};
 use nu_protocol::{Category, LabeledError, Record, Signature, Span, SyntaxShape, Type, Value};
+use rayon::prelude::*;
 use std::{
     collections::HashMap,
     fs::{self, DirEntry, Metadata},
@@ -17,7 +18,7 @@ impl SimplePluginCommand for Ls {
     type Plugin = FortichelsPlugin;
 
     fn name(&self) -> &str {
-        "fortichels"
+        "fls"
     }
 
     fn description(&self) -> &str {
@@ -26,7 +27,7 @@ impl SimplePluginCommand for Ls {
 
     fn extra_description(&self) -> &str {
         r#"
-The `fortichels` command lists directory contents similar to `ls`, but with
+The `fls` command lists directory contents similar to `ls`, but with
 special support for file sequences commonly used in VFX and animation workflows.
 
 When the --sequences flag is used (or by default), files that follow the pattern
@@ -108,8 +109,8 @@ This makes it much easier to work with frame sequences in production pipelines.
         };
 
         // Read directory entries
-        let entries = match fs::read_dir(&target_path) {
-            Ok(entries) => entries,
+        let entries: Vec<_> = match fs::read_dir(&target_path) {
+            Ok(entries) => entries.filter_map(|e| e.ok()).collect(),
             Err(e) => {
                 return Err(LabeledError::new(format!(
                     "Cannot read directory '{}': {}",
@@ -120,47 +121,27 @@ This makes it much easier to work with frame sequences in production pipelines.
             }
         };
 
-        // Collect all entries
-        let mut values: Vec<Value> = Vec::new();
+        // Threshold for parallel processing - use rayon for large directories
+        const PAR_THRESHOLD: usize = 1000;
 
-        for entry_result in entries {
-            let entry = match entry_result {
-                Ok(e) => e,
-                Err(_) => continue,
-            };
-
-            let path = entry.path();
-            let file_name = entry.file_name().to_string_lossy().to_string();
-
-            // Skip hidden files unless -a flag is set
-            if !all && is_hidden(&entry, &file_name) {
-                continue;
-            }
-
-            // Get metadata
-            let metadata = entry.metadata().ok();
-
-            // Determine display name
-            let display_name = if short_names {
-                file_name.clone()
-            } else if full_paths {
-                path.to_string_lossy().to_string()
-            } else {
-                // Relative to target path
-                path.strip_prefix(&cwd)
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| path.to_string_lossy().to_string())
-            };
-
-            let value = create_entry_record(
-                &display_name,
-                &file_name,
-                metadata.as_ref(),
-                call_span,
-                long,
-            );
-            values.push(value);
-        }
+        // Process entries - use parallel iteration for large directories
+        let mut values: Vec<Value> = if entries.len() > PAR_THRESHOLD {
+            // Parallel processing with rayon
+            entries
+                .par_iter()
+                .filter_map(|entry| {
+                    process_entry(entry, all, short_names, full_paths, &cwd, call_span, long)
+                })
+                .collect()
+        } else {
+            // Sequential processing for small directories (less overhead)
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    process_entry(entry, all, short_names, full_paths, &cwd, call_span, long)
+                })
+                .collect()
+        };
 
         // Apply sequence grouping if enabled
         let result = if sequences {
@@ -180,11 +161,41 @@ This makes it much easier to work with frame sequences in production pipelines.
 }
 
 fn expand_path(cwd: &Path, path_str: &str) -> PathBuf {
-    let path = Path::new(path_str);
+    let path_str = expand_tilde(path_str);
+    let path = Path::new(&path_str);
     if path.is_absolute() {
         path.to_path_buf()
     } else {
         cwd.join(path)
+    }
+}
+
+/// Expand tilde (~) to user's home directory
+fn expand_tilde(path_str: &str) -> String {
+    if path_str.starts_with('~') {
+        if let Some(home) = home_dir() {
+            let home_str = home.to_string_lossy();
+            if path_str == "~" {
+                return home_str.to_string();
+            } else if path_str.starts_with("~/") || path_str.starts_with("~\\") {
+                return format!("{}{}", home_str, &path_str[1..]);
+            }
+        }
+    }
+    path_str.to_string()
+}
+
+/// Get the user's home directory
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
     }
 }
 
@@ -200,6 +211,50 @@ fn is_hidden(entry: &DirEntry, file_name: &str) -> bool {
     
     // Unix-style hidden files (also works as fallback on Windows)
     file_name.starts_with('.')
+}
+
+/// Process a single directory entry into a Value record.
+/// This function is designed to be called in parallel with rayon.
+#[inline]
+fn process_entry(
+    entry: &DirEntry,
+    all: bool,
+    short_names: bool,
+    full_paths: bool,
+    cwd: &Path,
+    call_span: Span,
+    long: bool,
+) -> Option<Value> {
+    let path = entry.path();
+    let file_name = entry.file_name().to_string_lossy().to_string();
+
+    // Skip hidden files unless -a flag is set
+    if !all && is_hidden(entry, &file_name) {
+        return None;
+    }
+
+    // Get metadata
+    let metadata = entry.metadata().ok();
+
+    // Determine display name
+    let display_name = if short_names {
+        file_name.clone()
+    } else if full_paths {
+        path.to_string_lossy().to_string()
+    } else {
+        // Relative to target path
+        path.strip_prefix(cwd)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| path.to_string_lossy().to_string())
+    };
+
+    Some(create_entry_record(
+        &display_name,
+        &file_name,
+        metadata.as_ref(),
+        call_span,
+        long,
+    ))
 }
 
 fn get_file_type(md: &Metadata) -> &'static str {
@@ -405,7 +460,10 @@ fn group_continuity(data: &[i64]) -> Vec<Vec<i64>> {
 /// Extract numeric sequence from filename using VFX/animation conventions.
 /// Pattern: prefix + separator (. or _) + frame digits (2-9) + . + extension (2-5 chars)
 /// Example: render_0001.exr -> ("render_", ".exr", 1, 4)
-/// Inspired by framels (fls) implementation.
+///
+/// This is a byte-level optimized implementation that manually parses bytes
+/// instead of using regex for better performance. Inspired by framels (fls).
+#[inline(always)]
 fn extract_sequence_parts(filename: &str) -> Option<(String, String, i64, usize)> {
     let bytes = filename.as_bytes();
     let len = bytes.len();
@@ -415,8 +473,15 @@ fn extract_sequence_parts(filename: &str) -> Option<(String, String, i64, usize)
         return None;
     }
 
-    // Find the last dot (extension separator)
-    let ext_dot = bytes.iter().rposition(|&b| b == b'.')?;
+    // Find the last dot (extension separator) - iterate backwards for speed
+    let mut ext_dot = None;
+    for i in (0..len).rev() {
+        if bytes[i] == b'.' {
+            ext_dot = Some(i);
+            break;
+        }
+    }
+    let ext_dot = ext_dot?;
 
     // Validate extension length (2-5 characters)
     let ext_len = len - ext_dot - 1;
@@ -428,6 +493,7 @@ fn extract_sequence_parts(filename: &str) -> Option<(String, String, i64, usize)
     let frame_end = ext_dot;
     let mut frame_start = ext_dot;
 
+    // Count digits backwards - this is the hot path
     while frame_start > 0 && bytes[frame_start - 1].is_ascii_digit() {
         frame_start -= 1;
     }
@@ -448,14 +514,16 @@ fn extract_sequence_parts(filename: &str) -> Option<(String, String, i64, usize)
         return None;
     }
 
-    // Parse frame number
-    let frame_str = &filename[frame_start..frame_end];
+    // Parse frame number - use unchecked slice since we validated bounds
+    // SAFETY: We've verified frame_start..frame_end contains only ASCII digits
+    let frame_str = unsafe { std::str::from_utf8_unchecked(&bytes[frame_start..frame_end]) };
     let frame_num: i64 = frame_str.parse().ok()?;
 
     // Build prefix (everything up to and including the separator)
-    let prefix = &filename[..frame_start];
+    // SAFETY: We've verified the byte positions are valid ASCII boundaries
+    let prefix = unsafe { std::str::from_utf8_unchecked(&bytes[..frame_start]) };
     // Build suffix (extension including the dot)
-    let suffix = &filename[ext_dot..];
+    let suffix = unsafe { std::str::from_utf8_unchecked(&bytes[ext_dot..]) };
 
     Some((
         prefix.to_string(),
