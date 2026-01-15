@@ -1,0 +1,25 @@
+[package]
+authors = ["The Nushell Project Developers"]
+description = "A Nushell plugin providing ls with file sequence packing for VFX/animation workflows"
+repository = "https://github.com/doubleailes/fortichels"
+edition = "2021"
+license = "MIT"
+name = "nu_plugin_fortichels"
+version = "0.1.0"
+publish = false
+
+[[bin]]
+name = "nu_plugin_fortichels"
+bench = false
+
+[lib]
+bench = false
+
+[dependencies]
+nu-plugin = { path = "../../nushell/nushell/crates/nu-plugin", version = "0.108.0" }
+nu-protocol = { path = "../../nushell/nushell/crates/nu-protocol", version = "0.108.0", features = ["plugin"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+nu-plugin-test-support = { path = "../../nushell/nushell/crates/nu-plugin-test-support", version = "0.108.0" }
+nu-cmd-lang = { path = "../../nushell/nushell/crates/nu-cmd-lang", version = "0.108.0" }
