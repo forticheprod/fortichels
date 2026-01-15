@@ -16,11 +16,11 @@ bench = false
 bench = false
 
 [dependencies]
-nu-plugin = "0.108.0"
-nu-protocol = {version = "0.108.0", features = ["plugin"]}
+nu-plugin = "0.109.0"
+nu-protocol = {version = "0.109.0", features = ["plugin"]}
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rayon = "1.10"
 
 [dev-dependencies]
-nu-plugin-test-support = {  version = "0.108.0" }
-nu-cmd-lang = { version = "0.108.0" }
+nu-plugin-test-support = {  version = "0.109.0" }
+nu-cmd-lang = { version = "0.109.0" }
