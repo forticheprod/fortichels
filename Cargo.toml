@@ -2,7 +2,7 @@
 authors = ["Philippe Llerena"]
 description = "A Nushell plugin providing ls with file sequence packing for VFX/animation workflows"
 repository = "https://github.com/doubleailes/fortichels"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 name = "nu_plugin_fls"
 version = "0.1.0"
